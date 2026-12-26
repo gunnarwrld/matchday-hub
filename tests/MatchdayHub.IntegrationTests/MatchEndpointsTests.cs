@@ -24,6 +24,50 @@ public class MatchEndpointsTests(MatchdayApiFactory factory)
     }
 
     [Fact]
+    public async Task Last_page_is_included_and_the_first_page_after_it_is_empty()
+    {
+        using var first = await _client.GetAsync("/v1/matches?pageSize=1");
+        first.EnsureSuccessStatusCode();
+        using var seeded = JsonDocument.Parse(await first.Content.ReadAsStringAsync());
+        var lastPage = seeded.RootElement.GetProperty("totalPages").GetInt32();
+        Assert.True(lastPage > 0);
+
+        using var last = await _client.GetAsync($"/v1/matches?page={lastPage}&pageSize=1");
+        last.EnsureSuccessStatusCode();
+        using var lastResult = JsonDocument.Parse(await last.Content.ReadAsStringAsync());
+        Assert.Single(lastResult.RootElement.GetProperty("items").EnumerateArray());
+
+        using var next = await _client.GetAsync($"/v1/matches?page={lastPage + 1}&pageSize=1");
+        next.EnsureSuccessStatusCode();
+        using var nextResult = JsonDocument.Parse(await next.Content.ReadAsStringAsync());
+        Assert.Empty(nextResult.RootElement.GetProperty("items").EnumerateArray());
+    }
+
+    [Theory]
+    [InlineData(1_073_741_825, 4)]
+    [InlineData(int.MaxValue, 100)]
+    public async Task Page_beyond_the_last_match_is_empty_even_when_the_offset_exceeds_int_range(int page, int pageSize)
+    {
+        using var first = await _client.GetAsync($"/v1/matches?page=1&pageSize={pageSize}");
+        first.EnsureSuccessStatusCode();
+        using var seeded = JsonDocument.Parse(await first.Content.ReadAsStringAsync());
+        Assert.NotEmpty(seeded.RootElement.GetProperty("items").EnumerateArray());
+
+        using var response = await _client.GetAsync($"/v1/matches?page={page}&pageSize={pageSize}");
+        response.EnsureSuccessStatusCode();
+        using var result = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = result.RootElement;
+
+        Assert.Empty(root.GetProperty("items").EnumerateArray());
+        Assert.Equal(page, root.GetProperty("page").GetInt32());
+        Assert.Equal(pageSize, root.GetProperty("pageSize").GetInt32());
+        foreach (var field in new[] { "total", "totalPages" })
+        {
+            Assert.Equal(seeded.RootElement.GetProperty(field).GetInt32(), root.GetProperty(field).GetInt32());
+        }
+    }
+
+    [Fact]
     public async Task Filtering_by_status_returns_only_matching_rows()
     {
         using var response = await _client.GetAsync("/v1/matches?status=Finished&pageSize=100");
