@@ -43,6 +43,42 @@ public class MatchEndpointsTests(MatchdayApiFactory factory)
         Assert.Empty(nextResult.RootElement.GetProperty("items").EnumerateArray());
     }
 
+    [Fact]
+    public async Task Last_page_returns_the_remainder_when_the_total_is_not_a_multiple_of_page_size()
+    {
+        using var first = await _client.GetAsync("/v1/matches?page=1&pageSize=5");
+        first.EnsureSuccessStatusCode();
+        using var seeded = JsonDocument.Parse(await first.Content.ReadAsStringAsync());
+        var total = seeded.RootElement.GetProperty("total").GetInt32();
+        var totalPages = seeded.RootElement.GetProperty("totalPages").GetInt32();
+        Assert.True(total > 0);
+        Assert.NotEqual(0, total % 5);
+
+        using var last = await _client.GetAsync($"/v1/matches?page={totalPages}&pageSize=5");
+        last.EnsureSuccessStatusCode();
+        using var lastResult = JsonDocument.Parse(await last.Content.ReadAsStringAsync());
+        var lastRoot = lastResult.RootElement;
+        Assert.Equal(total % 5, lastRoot.GetProperty("items").GetArrayLength());
+        Assert.Equal(totalPages, lastRoot.GetProperty("page").GetInt32());
+        Assert.Equal(5, lastRoot.GetProperty("pageSize").GetInt32());
+        Assert.Equal(total, lastRoot.GetProperty("total").GetInt32());
+        Assert.Equal(totalPages, lastRoot.GetProperty("totalPages").GetInt32());
+    }
+
+    [Fact]
+    public async Task Filter_with_no_matching_rows_returns_an_empty_page()
+    {
+        using var response = await _client.GetAsync("/v1/matches?status=Scheduled");
+        response.EnsureSuccessStatusCode();
+
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = json.RootElement;
+        Assert.Empty(root.GetProperty("items").EnumerateArray());
+        Assert.Equal(1, root.GetProperty("page").GetInt32());
+        Assert.Equal(0, root.GetProperty("total").GetInt32());
+        Assert.Equal(0, root.GetProperty("totalPages").GetInt32());
+    }
+
     [Theory]
     [InlineData(1_073_741_825, 4)]
     [InlineData(int.MaxValue, 100)]
