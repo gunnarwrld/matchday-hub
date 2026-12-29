@@ -110,10 +110,10 @@ dotnet format --verify-no-changes --no-restore
 dotnet test --configuration Release --no-build --collect:"XPlat Code Coverage"
 ```
 
-The test projects hold 31 tests, counted from their `[Fact]` attributes:
+The test projects run 36 test cases:
 
 - 19 unit tests in `MatchdayHub.UnitTests`: team form (6), player load (4), ingestion idempotency on SQLite (4), aggregator client paging (4) and fixture sync (1). They need no Docker.
-- 12 integration tests in `MatchdayHub.IntegrationTests`: the match and team endpoints (8), CORS preflight (2), and liveness and the rate-limit bypass for health (2). They need Docker.
+- 17 integration tests in `MatchdayHub.IntegrationTests`: the match and team endpoints (13), CORS preflight (2), and liveness and the rate-limit bypass for health (2). They need Docker.
 
 ## Limits
 

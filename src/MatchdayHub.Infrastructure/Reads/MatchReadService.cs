@@ -49,6 +49,12 @@ public sealed class MatchReadService(MatchdayDbContext db)
         }
 
         var total = await matches.CountAsync(cancellationToken);
+        var totalPages = (int)Math.Ceiling(total / (double)pageSize);
+        // Check the page before multiplying. Every remaining offset is less than total.
+        if (page > totalPages)
+        {
+            return new PagedResult<MatchSummaryDto>([], page, pageSize, total, totalPages);
+        }
 
         var items = await matches
             .OrderByDescending(m => m.KickoffUtc)
@@ -66,7 +72,6 @@ public sealed class MatchReadService(MatchdayDbContext db)
                 m.AwayScore))
             .ToListAsync(cancellationToken);
 
-        var totalPages = (int)Math.Ceiling(total / (double)pageSize);
         return new PagedResult<MatchSummaryDto>(items, page, pageSize, total, totalPages);
     }
 
