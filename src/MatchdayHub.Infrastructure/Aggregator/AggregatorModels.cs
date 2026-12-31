@@ -7,7 +7,10 @@ public sealed record AggregatorTeamRef(
     string ShortName,
     string Stadium);
 
-/// <summary>Normalised fixture returned by <see cref="IAggregatorClient"/>.</summary>
+/// <summary>
+/// Normalised fixture returned by <see cref="IAggregatorClient"/>. The scores are null
+/// while the aggregator has none, for example before kickoff.
+/// </summary>
 public sealed record AggregatorMatch(
     int ExternalId,
     int CompetitionExternalId,
@@ -18,8 +21,8 @@ public sealed record AggregatorMatch(
     AggregatorTeamRef Away,
     DateTimeOffset KickoffUtc,
     string Status,
-    int HomeScore,
-    int AwayScore);
+    int? HomeScore,
+    int? AwayScore);
 
 /// <summary>Normalised timeline event returned by <see cref="IAggregatorClient"/>.</summary>
 public sealed record AggregatorEvent(
@@ -29,6 +32,6 @@ public sealed record AggregatorEvent(
     string? PlayerName,
     string Type,
     int Minute,
-    int HomeScore,
-    int AwayScore,
+    int? HomeScore,
+    int? AwayScore,
     string MatchStatus);

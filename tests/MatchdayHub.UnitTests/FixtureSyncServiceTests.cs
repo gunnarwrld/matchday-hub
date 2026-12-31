@@ -45,6 +45,39 @@ public class FixtureSyncServiceTests
     }
 
     [Fact]
+    public async Task SyncAsync_stores_zero_for_a_new_fixture_without_a_score()
+    {
+        using var harness = new SqliteHarness();
+        await using var db = harness.NewContext();
+        var client = new MutableAggregatorClient { Matches = [Fixture("TIMED", null, null)] };
+        var service = new FixtureSyncService(db, client, NullLogger<FixtureSyncService>.Instance);
+
+        await service.SyncAsync();
+
+        var match = await db.Matches.SingleAsync();
+        Assert.Equal(MatchStatus.Scheduled, match.Status);
+        Assert.Equal(0, match.HomeScore);
+    }
+
+    [Fact]
+    public async Task SyncAsync_keeps_the_stored_score_when_the_upstream_score_is_missing()
+    {
+        using var harness = new SqliteHarness();
+        await using var db = harness.NewContext();
+        var client = new MutableAggregatorClient { Matches = [Fixture("IN_PLAY", 2, 1)] };
+        var service = new FixtureSyncService(db, client, NullLogger<FixtureSyncService>.Instance);
+        await service.SyncAsync();
+
+        client.Matches = [Fixture("FINISHED", null, null)];
+        await service.SyncAsync();
+
+        var match = await db.Matches.SingleAsync();
+        Assert.Equal(MatchStatus.Finished, match.Status);
+        Assert.Equal(2, match.HomeScore);
+        Assert.Equal(1, match.AwayScore);
+    }
+
+    [Fact]
     public async Task SyncAsync_skips_a_new_fixture_with_an_unknown_status()
     {
         using var harness = new SqliteHarness();
@@ -88,7 +121,7 @@ public class FixtureSyncServiceTests
         Assert.Equal(2, match.HomeScore);
     }
 
-    private static AggregatorMatch Fixture(string status, int homeScore, int awayScore) => new(
+    private static AggregatorMatch Fixture(string status, int? homeScore, int? awayScore) => new(
         ExternalId: 1001,
         CompetitionExternalId: 10,
         CompetitionName: "Test League",

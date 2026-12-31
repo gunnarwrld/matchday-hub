@@ -112,9 +112,9 @@ dotnet format --verify-no-changes --no-restore
 dotnet test --configuration Release --no-build --collect:"XPlat Code Coverage"
 ```
 
-The test projects run 89 test cases:
+The test projects run 97 test cases:
 
-- 71 unit tests in `MatchdayHub.UnitTests`: team form, player load, ingestion on SQLite, aggregator client paging, fixture sync, upstream status mapping, match poller sync, and an ingest trace. They need no Docker.
+- 79 unit tests in `MatchdayHub.UnitTests`: team form, player load, ingestion on SQLite, aggregator client paging, fixture sync, upstream status mapping, match poller sync, and an ingest trace. They need no Docker.
 - 18 integration tests in `MatchdayHub.IntegrationTests`: the match and team endpoints, CORS preflight, liveness and the rate-limit bypass for health, and an HTTP trace when OpenTelemetry is enabled. They need Docker.
 
 ## Limits

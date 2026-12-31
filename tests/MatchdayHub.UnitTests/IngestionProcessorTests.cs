@@ -69,6 +69,23 @@ public class IngestionProcessorTests
         AwayScore: away,
         MatchStatus: MatchStatus.Live);
 
+    [Fact]
+    public async Task Event_without_a_score_keeps_the_stored_score()
+    {
+        using var harness = new SqliteHarness();
+        await SeedFixtureAsync(harness);
+        var notifier = new CountingNotifier();
+        await NewProcessor(harness, notifier).ProcessAsync(Goal("evt-1", 2, 1));
+
+        await NewProcessor(harness, notifier)
+            .ProcessAsync(Goal("evt-2", 0, 0) with { HomeScore = null, AwayScore = null });
+
+        await using var db = harness.NewContext();
+        var match = await db.Matches.SingleAsync();
+        Assert.Equal(2, match.HomeScore);
+        Assert.Equal(1, match.AwayScore);
+    }
+
     private static IngestionProcessor NewProcessor(SqliteHarness harness, IMatchNotifier notifier) =>
         new(harness.NewContext(), notifier, NullLogger<IngestionProcessor>.Instance);
 

@@ -48,7 +48,7 @@
         if (cls) {
           line.className = cls;
         }
-        line.textContent = `${new Date().toLocaleTimeString()} — ${text}`;
+        line.textContent = `${new Date().toLocaleTimeString()}: ${text}`;
         el.appendChild(line);
         el.scrollTop = el.scrollHeight;
       };

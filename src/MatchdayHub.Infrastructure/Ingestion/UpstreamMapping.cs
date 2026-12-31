@@ -16,10 +16,11 @@ public static class UpstreamMapping
                 or "CANCELLED" or "CANCELED" or "SUSPENDED":
                 status = MatchStatus.Scheduled;
                 return true;
-            case "LIVE" or "IN_PLAY" or "PAUSED" or "HT" or "1H" or "2H" or "ET" or "BT" or "P":
+            case "LIVE" or "IN_PLAY" or "PAUSED" or "HT" or "1H" or "2H" or "ET" or "BT" or "P"
+                or "EXTRA_TIME" or "PENALTY_SHOOTOUT":
                 status = MatchStatus.Live;
                 return true;
-            case "FINISHED" or "FT" or "AET" or "PEN" or "MATCH FINISHED":
+            case "FINISHED" or "FT" or "AET" or "PEN" or "MATCH FINISHED" or "AWARDED":
                 status = MatchStatus.Finished;
                 return true;
             default:

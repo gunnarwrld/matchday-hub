@@ -13,7 +13,8 @@ public sealed class IngestionOptions
 
     /// <summary>
     /// How often the poller reconciles fixtures after start. Zero or less disables
-    /// periodic sync. Positive values below 1 second are raised to 1 second.
+    /// periodic sync. Positive values below 1 second are raised to 1 second. Each pass
+    /// reads every fixture page, and an aggregator key allows 1000 requests an hour.
     /// </summary>
-    public int FixtureSyncIntervalSeconds { get; set; } = 60;
+    public int FixtureSyncIntervalSeconds { get; set; } = 300;
 }

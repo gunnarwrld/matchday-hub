@@ -122,8 +122,8 @@ public sealed class FixtureSyncService(
                 {
                     ExternalId = fixture.ExternalId,
                     Status = incomingStatus,
-                    HomeScore = fixture.HomeScore,
-                    AwayScore = fixture.AwayScore,
+                    HomeScore = fixture.HomeScore ?? 0,
+                    AwayScore = fixture.AwayScore ?? 0,
                 };
                 db.Matches.Add(match);
                 existing[fixture.ExternalId] = match;
@@ -159,17 +159,19 @@ public sealed class FixtureSyncService(
 
         if ((int)incomingStatus > (int)match.Status)
         {
+            // A missing score keeps the stored one instead of resetting it to 0.
             match.Status = incomingStatus;
-            match.HomeScore = fixture.HomeScore;
-            match.AwayScore = fixture.AwayScore;
+            match.HomeScore = fixture.HomeScore ?? match.HomeScore;
+            match.AwayScore = fixture.AwayScore ?? match.AwayScore;
             return;
         }
 
         if (incomingStatus == match.Status &&
-            fixture.HomeScore >= match.HomeScore && fixture.AwayScore >= match.AwayScore)
+            fixture.HomeScore is { } homeScore && homeScore >= match.HomeScore &&
+            fixture.AwayScore is { } awayScore && awayScore >= match.AwayScore)
         {
-            match.HomeScore = fixture.HomeScore;
-            match.AwayScore = fixture.AwayScore;
+            match.HomeScore = homeScore;
+            match.AwayScore = awayScore;
         }
     }
 }

@@ -74,8 +74,8 @@ public sealed class IngestionProcessor(
             });
         }
 
-        match.HomeScore = message.HomeScore;
-        match.AwayScore = message.AwayScore;
+        match.HomeScore = message.HomeScore ?? match.HomeScore;
+        match.AwayScore = message.AwayScore ?? match.AwayScore;
         if (message.MatchStatus is { } incomingStatus)
         {
             match.Status = incomingStatus;

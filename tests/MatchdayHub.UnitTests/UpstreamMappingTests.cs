@@ -35,6 +35,8 @@ public class UpstreamMappingTests
     [InlineData("P")]
     [InlineData(" live ")]
     [InlineData("in_play")]
+    [InlineData("EXTRA_TIME")]
+    [InlineData("PENALTY_SHOOTOUT")]
     public void Known_live_statuses_map_to_Live(string value)
     {
         Assert.True(UpstreamMapping.TryToMatchStatus(value, out var status));
@@ -47,6 +49,7 @@ public class UpstreamMappingTests
     [InlineData("AET")]
     [InlineData("PEN")]
     [InlineData("MATCH FINISHED")]
+    [InlineData("AWARDED")]
     [InlineData(" finished ")]
     public void Known_finished_statuses_map_to_Finished(string value)
     {
