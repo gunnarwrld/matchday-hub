@@ -10,4 +10,10 @@ public sealed class IngestionOptions
 
     /// <summary>Run a fixture reconciliation pass when the poller starts.</summary>
     public bool SyncFixturesOnStart { get; set; } = true;
+
+    /// <summary>
+    /// How often the poller reconciles fixtures after start. Zero or less disables
+    /// periodic sync. Positive values below 1 second are raised to 1 second.
+    /// </summary>
+    public int FixtureSyncIntervalSeconds { get; set; } = 60;
 }

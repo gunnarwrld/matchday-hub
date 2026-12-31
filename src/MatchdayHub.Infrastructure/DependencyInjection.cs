@@ -42,6 +42,7 @@ public static class DependencyInjection
 
         RegisterAggregatorClient(services, configuration);
 
+        services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IEventQueue, ChannelEventQueue>();
         services.AddSingleton<IMatchNotifier, SignalRMatchNotifier>();
 
