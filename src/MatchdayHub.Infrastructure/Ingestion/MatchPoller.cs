@@ -1,3 +1,4 @@
+using MatchdayHub.Domain.Enums;
 using MatchdayHub.Infrastructure.Aggregator;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -74,6 +75,16 @@ public sealed class MatchPoller(
         var events = await client.GetLiveEventsAsync(cancellationToken);
         foreach (var e in events)
         {
+            MatchStatus? matchStatus = null;
+            if (UpstreamMapping.TryToMatchStatus(e.MatchStatus, out var mappedStatus))
+            {
+                matchStatus = mappedStatus;
+            }
+            else
+            {
+                UnknownMatchStatusLog.Once(logger, e.MatchStatus);
+            }
+
             var message = new LiveEventMessage(
                 MessageId: e.UpstreamEventId,
                 MatchExternalId: e.MatchExternalId,
@@ -83,7 +94,7 @@ public sealed class MatchPoller(
                 Minute: e.Minute,
                 HomeScore: e.HomeScore,
                 AwayScore: e.AwayScore,
-                MatchStatus: UpstreamMapping.ToMatchStatus(e.MatchStatus));
+                MatchStatus: matchStatus);
 
             await queue.EnqueueAsync(message, cancellationToken);
         }

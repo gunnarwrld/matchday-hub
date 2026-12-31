@@ -16,4 +16,4 @@ public sealed record LiveEventMessage(
     int Minute,
     int HomeScore,
     int AwayScore,
-    MatchStatus MatchStatus);
+    MatchStatus? MatchStatus);

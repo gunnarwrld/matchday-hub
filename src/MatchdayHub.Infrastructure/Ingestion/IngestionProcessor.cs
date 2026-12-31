@@ -70,7 +70,10 @@ public sealed class IngestionProcessor(
 
         match.HomeScore = message.HomeScore;
         match.AwayScore = message.AwayScore;
-        match.Status = message.MatchStatus;
+        if (message.MatchStatus is { } incomingStatus)
+        {
+            match.Status = incomingStatus;
+        }
 
         db.ProcessedMessages.Add(new ProcessedMessage
         {

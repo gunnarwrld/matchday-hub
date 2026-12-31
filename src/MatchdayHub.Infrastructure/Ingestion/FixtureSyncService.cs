@@ -110,11 +110,18 @@ public sealed class FixtureSyncService(
 
             if (!existing.TryGetValue(fixture.ExternalId, out var match))
             {
+                if (!UpstreamMapping.TryToMatchStatus(fixture.Status, out var incomingStatus))
+                {
+                    // Unknown status: do not insert the row as Live or Scheduled.
+                    UnknownMatchStatusLog.Once(logger, fixture.Status);
+                    continue;
+                }
+
                 // First sight of this fixture: seed the live-owned fields too.
                 match = new Match
                 {
                     ExternalId = fixture.ExternalId,
-                    Status = UpstreamMapping.ToMatchStatus(fixture.Status),
+                    Status = incomingStatus,
                     HomeScore = fixture.HomeScore,
                     AwayScore = fixture.AwayScore,
                 };
@@ -125,7 +132,7 @@ public sealed class FixtureSyncService(
 
             else
             {
-                ReconcileLiveFields(match, fixture);
+                ReconcileLiveFields(match, fixture, logger);
             }
 
             // Reference fields are always reconciled; live fields use a monotonic snapshot rule.
@@ -141,9 +148,15 @@ public sealed class FixtureSyncService(
         return changed;
     }
 
-    private static void ReconcileLiveFields(Match match, AggregatorMatch fixture)
+    private static void ReconcileLiveFields(Match match, AggregatorMatch fixture, ILogger logger)
     {
-        var incomingStatus = UpstreamMapping.ToMatchStatus(fixture.Status);
+        if (!UpstreamMapping.TryToMatchStatus(fixture.Status, out var incomingStatus))
+        {
+            // Keep the stored status and scores until a known value arrives.
+            UnknownMatchStatusLog.Once(logger, fixture.Status);
+            return;
+        }
+
         if ((int)incomingStatus > (int)match.Status)
         {
             match.Status = incomingStatus;

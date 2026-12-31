@@ -139,4 +139,22 @@ public class IngestionProcessorTests
         Assert.Equal(0, await db.ProcessedMessages.CountAsync());
         Assert.Equal(0, notifier.EventBroadcasts);
     }
+
+    [Fact]
+    public async Task Unknown_match_status_on_an_event_does_not_change_the_stored_status()
+    {
+        using var harness = new SqliteHarness();
+        await SeedFixtureAsync(harness);
+        var notifier = new CountingNotifier();
+
+        var message = Goal("evt-1", 1, 0) with { MatchStatus = null };
+        var result = await NewProcessor(harness, notifier).ProcessAsync(message);
+
+        Assert.Equal(IngestionResult.Processed, result);
+
+        await using var db = harness.NewContext();
+        var match = await db.Matches.SingleAsync();
+        Assert.Equal(MatchStatus.Live, match.Status);
+        Assert.Equal(1, match.HomeScore);
+    }
 }
