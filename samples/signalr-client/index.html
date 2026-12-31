@@ -42,9 +42,14 @@
 
     <script src="https://cdn.jsdelivr.net/npm/@microsoft/signalr@8/dist/browser/signalr.min.js"></script>
     <script>
-      const log = (html, cls = "") => {
+      const log = (text, cls = "") => {
         const el = document.getElementById("log");
-        el.innerHTML += `<div class="${cls}">${new Date().toLocaleTimeString()} — ${html}</div>`;
+        const line = document.createElement("div");
+        if (cls) {
+          line.className = cls;
+        }
+        line.textContent = `${new Date().toLocaleTimeString()} — ${text}`;
+        el.appendChild(line);
         el.scrollTop = el.scrollHeight;
       };
 
