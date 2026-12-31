@@ -16,7 +16,7 @@ The pipeline aims for exactly-once effects under at-least-once delivery.
 2. `IngestionConsumer` reads the queue and hands each message to a scoped `IngestionProcessor`.
 3. `IngestionProcessor` makes a repeated delivery a no-op with two independent guards, inside one transaction:
    - a check against the `ProcessedMessage` ledger;
-   - a unique index on `MatchEvent.UpstreamEventId`. If two deliveries race, the second insert fails and is treated as already done.
+   - a unique index on `MatchEvent.UpstreamEventId`. If two deliveries race, the second insert fails on that unique index (or on the ledger primary key) and is treated as already done. Any other database error is raised, not skipped.
 4. For a new event it updates the score and the status, then broadcasts `matchEvent` and `scoreUpdate` to the `match:{id}` SignalR group.
 
 In demo mode each poll sends again every event revealed so far, so the guards run all the time.
