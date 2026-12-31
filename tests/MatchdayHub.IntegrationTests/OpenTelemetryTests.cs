@@ -26,7 +26,14 @@ public class OpenTelemetryTests(MatchdayApiFactory factory)
         using var response = await client.GetAsync("/health");
         response.EnsureSuccessStatusCode();
 
-        app.Services.GetRequiredService<TracerProvider>().ForceFlush();
+        // The server ends its span just after the client has the response, so wait for the export.
+        var tracerProvider = app.Services.GetRequiredService<TracerProvider>();
+        var elapsed = Stopwatch.StartNew();
+        while (exported.Count == 0 && elapsed.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            await Task.Delay(20);
+            tracerProvider.ForceFlush();
+        }
 
         Assert.NotEmpty(exported);
         Assert.Contains(exported, activity =>
