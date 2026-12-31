@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using MatchdayHub.Domain.Entities;
 using MatchdayHub.Domain.Enums;
 using MatchdayHub.Infrastructure.Ingestion;
@@ -8,6 +9,8 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
+using OpenTelemetry;
+using OpenTelemetry.Trace;
 
 namespace MatchdayHub.UnitTests;
 
@@ -189,6 +192,24 @@ public class IngestionProcessorTests
 
         await Assert.ThrowsAsync<DbUpdateException>(() => processor.ProcessAsync(Goal("evt-fail", 1, 0)));
         Assert.Equal(0, notifier.EventBroadcasts);
+    }
+
+    [Fact]
+    public async Task Processing_a_message_emits_an_ingest_trace()
+    {
+        using var harness = new SqliteHarness();
+        await SeedFixtureAsync(harness);
+        var exported = new List<Activity>();
+        using var tracerProvider = Sdk.CreateTracerProviderBuilder()
+            .AddSource("MatchdayHub")
+            .AddInMemoryExporter(exported)
+            .Build();
+
+        var result = await NewProcessor(harness, new CountingNotifier()).ProcessAsync(Goal("evt-trace", 1, 0));
+        tracerProvider.ForceFlush();
+
+        Assert.Equal(IngestionResult.Processed, result);
+        Assert.Contains(exported, activity => activity.OperationName == "ingest");
     }
 
     private static MatchdayDbContext ContextWith(SqliteHarness harness, IInterceptor interceptor)

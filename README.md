@@ -11,7 +11,7 @@ Matchday Hub is a .NET service that ingests football fixtures and live match eve
 [![CI](https://github.com/gunnarwrld/matchday-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/gunnarwrld/matchday-hub/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> **Status:** Runs locally with demo data. There is no hosted demo. Azure deployment, tracing and load tests are planned and not built ([roadmap](docs/roadmap.md)).
+> **Status:** Runs locally with demo data. There is no hosted demo. OpenTelemetry can export traces, metrics and logs over OTLP when enabled. Azure deployment is planned and not built. A k6 load run is pending ([roadmap](docs/roadmap.md)).
 
 ## Highlights
 
@@ -83,6 +83,8 @@ Open `http://localhost:8080`, paste the match id and select connect. A new event
 
 To use the real aggregator, set `Aggregator__UseFake=false` and `Aggregator__BaseUrl`.
 
+OpenTelemetry is off by default. Set `OpenTelemetry__Enabled=true` and, if you have a collector, `OpenTelemetry__OtlpEndpoint`. k6 scripts are in `load/k6/`. A load run is pending.
+
 ## API
 
 | Method | Route | Description |
@@ -110,10 +112,10 @@ dotnet format --verify-no-changes --no-restore
 dotnet test --configuration Release --no-build --collect:"XPlat Code Coverage"
 ```
 
-The test projects run 36 test cases:
+The test projects run 89 test cases:
 
-- 19 unit tests in `MatchdayHub.UnitTests`: team form (6), player load (4), ingestion idempotency on SQLite (4), aggregator client paging (4) and fixture sync (1). They need no Docker.
-- 17 integration tests in `MatchdayHub.IntegrationTests`: the match and team endpoints (13), CORS preflight (2), and liveness and the rate-limit bypass for health (2). They need Docker.
+- 71 unit tests in `MatchdayHub.UnitTests`: team form, player load, ingestion on SQLite, aggregator client paging, fixture sync, upstream status mapping, match poller sync, and an ingest trace. They need no Docker.
+- 18 integration tests in `MatchdayHub.IntegrationTests`: the match and team endpoints, CORS preflight, liveness and the rate-limit bypass for health, and an HTTP trace when OpenTelemetry is enabled. They need Docker.
 
 ## Limits
 

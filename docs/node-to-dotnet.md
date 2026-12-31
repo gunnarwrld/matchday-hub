@@ -13,5 +13,5 @@ This table maps common Node and Express tools to the .NET choices in Matchday Hu
 | Socket.io rooms | **SignalR groups** (`match:{id}`) | Same mental model; a Redis **backplane** lets the API and the standalone Worker share client groups. |
 | `node-cron` repeatable jobs | `BackgroundService` poll loop | Hosted services are first-class in the generic host and shut down gracefully with the app. |
 | One process (HTTP + workers) | API hosts ingestion **or** a separate `Worker` | Toggle `Ingestion:RunInApi`. The split + Redis backplane is the production topology; single-process is the local demo. |
-| `pino` structured logs | `Microsoft.Extensions.Logging` | Category-based logging; OpenTelemetry is planned (see the [roadmap](roadmap.md)). |
+| `pino` structured logs | `Microsoft.Extensions.Logging` | Category-based logging. OpenTelemetry traces, metrics and logs can export over OTLP when enabled (see the [roadmap](roadmap.md)). |
 | `vitest` + Supertest | **xUnit** + `WebApplicationFactory` + **Testcontainers** | Real Postgres in a throwaway container for integration tests. |

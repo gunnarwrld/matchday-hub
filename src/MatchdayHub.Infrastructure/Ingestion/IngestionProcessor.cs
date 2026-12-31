@@ -1,6 +1,7 @@
 using MatchdayHub.Domain.Entities;
 using MatchdayHub.Infrastructure.Persistence;
 using MatchdayHub.Infrastructure.Realtime;
+using MatchdayHub.Infrastructure.Telemetry;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -35,6 +36,9 @@ public sealed class IngestionProcessor(
 {
     public async Task<IngestionResult> ProcessAsync(LiveEventMessage message, CancellationToken cancellationToken = default)
     {
+        using var activity = MatchdayTelemetry.ActivitySource.StartActivity("ingest");
+        activity?.SetTag("matchday.message_id", message.MessageId);
+
         // Guard 1 — the processed-message ledger (covers any message, not just events).
         if (await db.ProcessedMessages.AnyAsync(p => p.MessageId == message.MessageId, cancellationToken))
         {
