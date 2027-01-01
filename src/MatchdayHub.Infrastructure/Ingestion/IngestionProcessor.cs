@@ -61,18 +61,20 @@ public sealed class IngestionProcessor(
         // Guard 2 — the natural key. Also protects against a ledger/event divergence.
         var alreadyStored = await db.MatchEvents
             .AnyAsync(e => e.UpstreamEventId == message.MessageId, cancellationToken);
-        if (!alreadyStored)
+        if (alreadyStored)
         {
-            db.MatchEvents.Add(new MatchEvent
-            {
-                UpstreamEventId = message.MessageId,
-                MatchId = match.Id,
-                TeamId = team.Id,
-                PlayerName = message.PlayerName,
-                Type = message.Type,
-                Minute = message.Minute,
-            });
+            return IngestionResult.Skipped;
         }
+
+        db.MatchEvents.Add(new MatchEvent
+        {
+            UpstreamEventId = message.MessageId,
+            MatchId = match.Id,
+            TeamId = team.Id,
+            PlayerName = message.PlayerName,
+            Type = message.Type,
+            Minute = message.Minute,
+        });
 
         match.HomeScore = message.HomeScore ?? match.HomeScore;
         match.AwayScore = message.AwayScore ?? match.AwayScore;

@@ -111,6 +111,46 @@ public class IngestionProcessorTests
     }
 
     [Fact]
+    public async Task Stored_event_without_a_ledger_entry_is_skipped_and_leaves_the_match_unchanged()
+    {
+        using var harness = new SqliteHarness();
+        await SeedFixtureAsync(harness);
+        var notifier = new CountingNotifier();
+
+        await using (var seed = harness.NewContext())
+        {
+            var match = await seed.Matches.SingleAsync();
+            var team = await seed.Teams.SingleAsync(t => t.ExternalId == HomeExternalId);
+            match.HomeScore = 2;
+            match.AwayScore = 1;
+            match.Status = MatchStatus.Live;
+            seed.MatchEvents.Add(new MatchEvent
+            {
+                UpstreamEventId = "evt-orphan",
+                MatchId = match.Id,
+                TeamId = team.Id,
+                PlayerName = "POR Striker",
+                Type = MatchEventType.Goal,
+                Minute = 23,
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        var result = await NewProcessor(harness, notifier).ProcessAsync(Goal("evt-orphan", 9, 9));
+
+        Assert.Equal(IngestionResult.Skipped, result);
+        Assert.Equal(0, notifier.EventBroadcasts);
+        Assert.Equal(0, notifier.ScoreBroadcasts);
+
+        await using var db = harness.NewContext();
+        Assert.Equal(1, await db.MatchEvents.CountAsync());
+        var stored = await db.Matches.SingleAsync();
+        Assert.Equal(2, stored.HomeScore);
+        Assert.Equal(1, stored.AwayScore);
+        Assert.Equal(MatchStatus.Live, stored.Status);
+    }
+
+    [Fact]
     public async Task Redelivery_of_the_same_event_is_a_no_op()
     {
         using var harness = new SqliteHarness();
