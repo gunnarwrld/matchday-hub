@@ -1,4 +1,5 @@
 using MatchdayHub.Domain.Entities;
+using MatchdayHub.Domain.Enums;
 using MatchdayHub.Infrastructure.Persistence;
 using MatchdayHub.Infrastructure.Realtime;
 using MatchdayHub.Infrastructure.Telemetry;
@@ -61,24 +62,29 @@ public sealed class IngestionProcessor(
         // Guard 2 — the natural key. Also protects against a ledger/event divergence.
         var alreadyStored = await db.MatchEvents
             .AnyAsync(e => e.UpstreamEventId == message.MessageId, cancellationToken);
-        if (!alreadyStored)
+        if (alreadyStored)
         {
-            db.MatchEvents.Add(new MatchEvent
-            {
-                UpstreamEventId = message.MessageId,
-                MatchId = match.Id,
-                TeamId = team.Id,
-                PlayerName = message.PlayerName,
-                Type = message.Type,
-                Minute = message.Minute,
-            });
+            return IngestionResult.Skipped;
         }
 
-        match.HomeScore = message.HomeScore ?? match.HomeScore;
-        match.AwayScore = message.AwayScore ?? match.AwayScore;
-        if (message.MatchStatus is { } incomingStatus)
+        db.MatchEvents.Add(new MatchEvent
         {
-            match.Status = incomingStatus;
+            UpstreamEventId = message.MessageId,
+            MatchId = match.Id,
+            TeamId = team.Id,
+            PlayerName = message.PlayerName,
+            Type = message.Type,
+            Minute = message.Minute,
+        });
+
+        if (!IsStaleSnapshot(match.Status, message.MatchStatus))
+        {
+            match.HomeScore = message.HomeScore ?? match.HomeScore;
+            match.AwayScore = message.AwayScore ?? match.AwayScore;
+            if (message.MatchStatus is { } incomingStatus)
+            {
+                match.Status = incomingStatus;
+            }
         }
 
         db.ProcessedMessages.Add(new ProcessedMessage
@@ -110,6 +116,19 @@ public sealed class IngestionProcessor(
 
         return IngestionResult.Processed;
     }
+
+    /// <summary>
+    /// True when <paramref name="incoming"/> is an earlier lifecycle step than
+    /// <paramref name="stored"/>. Order is Scheduled, then Live, then Finished.
+    /// Postponed, cancelled and similar upstream values map to Scheduled.
+    /// </summary>
+    public static bool IncomingStatusPrecedesStored(MatchStatus incoming, MatchStatus stored) =>
+        (int)incoming < (int)stored;
+
+    private static bool IsStaleSnapshot(MatchStatus stored, MatchStatus? incoming) =>
+        incoming is { } status
+            ? IncomingStatusPrecedesStored(status, stored)
+            : stored == MatchStatus.Finished;
 
     internal static bool IsDuplicateDedupe(DbUpdateException exception)
     {

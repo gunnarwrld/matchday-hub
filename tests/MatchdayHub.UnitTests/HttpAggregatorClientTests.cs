@@ -89,6 +89,21 @@ public class HttpAggregatorClientTests
     }
 
     [Fact]
+    public async Task GetMatchesAsync_keeps_kickoff_null_when_matchDate_is_missing()
+    {
+        const string body = """
+            {"success":true,"data":[
+              {"externalId":1,"status":"TIMED","league":{"externalId":10},"homeTeam":{"externalId":20},"awayTeam":{"externalId":30}}
+            ],"meta":{"page":1,"limit":100,"total":1,"totalPages":1}}
+            """;
+        var client = NewClient(new StaticResponseHandler(body), maxFixturePages: 50);
+
+        var match = Assert.Single(await client.GetMatchesAsync());
+
+        Assert.Null(match.KickoffUtc);
+    }
+
+    [Fact]
     public async Task GetMatchesAsync_skips_fixtures_with_missing_or_zero_league_and_team_ids()
     {
         const string body = """

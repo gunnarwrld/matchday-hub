@@ -2,12 +2,14 @@ using System.Threading.RateLimiting;
 using Asp.Versioning;
 using MatchdayHub.Api.Endpoints;
 using MatchdayHub.Infrastructure;
+using MatchdayHub.Infrastructure.Aggregator;
 using MatchdayHub.Infrastructure.Demo;
 using MatchdayHub.Infrastructure.Ingestion;
 using MatchdayHub.Infrastructure.Persistence;
 using MatchdayHub.Infrastructure.Realtime;
 using MatchdayHub.Infrastructure.Telemetry;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Scalar.AspNetCore;
 
 const string CorsPolicyName = "MatchdayClient";
@@ -153,10 +155,20 @@ static async Task InitializeDatabaseAsync(WebApplication app)
         await db.Database.MigrateAsync();
     }
 
-    if (app.Configuration.GetValue("SeedOnStartup", true))
+    var seedOnStartup = app.Configuration.GetValue("SeedOnStartup", true);
+    if (seedOnStartup)
     {
         await services.GetRequiredService<FixtureSyncService>().SyncAsync();
-        await services.GetRequiredService<DemoDataSeeder>().SeedAsync();
+        var aggregator = services.GetRequiredService<IOptions<AggregatorOptions>>().Value;
+        if (DemoDataSeeder.ShouldSeed(seedOnStartup, aggregator.UseFake))
+        {
+            await services.GetRequiredService<DemoDataSeeder>().SeedAsync();
+        }
+        else
+        {
+            app.Logger.LogInformation(
+                "Skipping demo seed: the real aggregator is configured, so invented events and player loads are not attached.");
+        }
     }
 }
 

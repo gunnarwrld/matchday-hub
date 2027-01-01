@@ -9,7 +9,8 @@ public sealed record AggregatorTeamRef(
 
 /// <summary>
 /// Normalised fixture returned by <see cref="IAggregatorClient"/>. The scores are null
-/// while the aggregator has none, for example before kickoff.
+/// while the aggregator has none, for example before kickoff. Kickoff is null when
+/// the aggregator has not published a match date.
 /// </summary>
 public sealed record AggregatorMatch(
     int ExternalId,
@@ -19,7 +20,7 @@ public sealed record AggregatorMatch(
     string Season,
     AggregatorTeamRef Home,
     AggregatorTeamRef Away,
-    DateTimeOffset KickoffUtc,
+    DateTimeOffset? KickoffUtc,
     string Status,
     int? HomeScore,
     int? AwayScore);

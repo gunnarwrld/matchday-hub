@@ -156,7 +156,7 @@ public sealed class HttpAggregatorClient : IAggregatorClient
         Season: m.League.Season ?? "n/a",
         Home: ToTeamRef(m.HomeTeam!),
         Away: ToTeamRef(m.AwayTeam!),
-        KickoffUtc: m.MatchDate ?? DateTimeOffset.UtcNow,
+        KickoffUtc: m.MatchDate,
         Status: m.Status ?? "SCHEDULED",
         HomeScore: m.HomeScore,
         AwayScore: m.AwayScore);
