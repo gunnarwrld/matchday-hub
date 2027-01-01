@@ -78,6 +78,49 @@ public class FixtureSyncServiceTests
     }
 
     [Fact]
+    public async Task SyncAsync_keeps_the_stored_kickoff_when_a_later_poll_has_no_date()
+    {
+        using var harness = new SqliteHarness();
+        await using var db = harness.NewContext();
+        var kickoff = new DateTimeOffset(2026, 11, 10, 18, 0, 0, TimeSpan.Zero);
+        var client = new MutableAggregatorClient { Matches = [Fixture("LIVE", 1, 0)] };
+        var service = new FixtureSyncService(db, client, NullLogger<FixtureSyncService>.Instance);
+        await service.SyncAsync();
+
+        client.Matches = [Fixture("LIVE", 2, 0, kickoffUtc: null)];
+        await service.SyncAsync();
+
+        var match = await db.Matches.SingleAsync();
+        Assert.Equal(kickoff, match.KickoffUtc);
+        Assert.Equal(2, match.HomeScore);
+        Assert.Equal(0, match.AwayScore);
+    }
+
+    [Fact]
+    public async Task SyncAsync_skips_a_new_undated_fixture_until_a_date_arrives()
+    {
+        using var harness = new SqliteHarness();
+        await using var db = harness.NewContext();
+        var client = new MutableAggregatorClient { Matches = [Fixture("TIMED", null, null, kickoffUtc: null)] };
+        var logger = new CapturingLogger();
+        var service = new FixtureSyncService(db, client, logger);
+
+        await service.SyncAsync();
+
+        Assert.Equal(0, await db.Matches.CountAsync());
+        Assert.Equal(0, await db.Competitions.CountAsync());
+        Assert.Equal(0, await db.Teams.CountAsync());
+        Assert.Contains(logger.Warnings, w => w.Contains("1001"));
+
+        client.Matches = [Fixture("TIMED", null, null)];
+        await service.SyncAsync();
+
+        var match = await db.Matches.SingleAsync();
+        Assert.Equal(1001, match.ExternalId);
+        Assert.Equal(new DateTimeOffset(2026, 11, 10, 18, 0, 0, TimeSpan.Zero), match.KickoffUtc);
+    }
+
+    [Fact]
     public async Task SyncAsync_skips_a_new_fixture_with_an_unknown_status()
     {
         using var harness = new SqliteHarness();
@@ -121,7 +164,11 @@ public class FixtureSyncServiceTests
         Assert.Equal(2, match.HomeScore);
     }
 
-    private static AggregatorMatch Fixture(string status, int? homeScore, int? awayScore) => new(
+    private static AggregatorMatch Fixture(
+        string status,
+        int? homeScore,
+        int? awayScore,
+        DateTimeOffset? kickoffUtc) => new(
         ExternalId: 1001,
         CompetitionExternalId: 10,
         CompetitionName: "Test League",
@@ -129,10 +176,13 @@ public class FixtureSyncServiceTests
         Season: "2026",
         Home: new AggregatorTeamRef(20, "Home FC", "HOM", "Home Ground"),
         Away: new AggregatorTeamRef(30, "Away FC", "AWY", "Away Ground"),
-        KickoffUtc: new DateTimeOffset(2026, 11, 10, 18, 0, 0, TimeSpan.Zero),
+        KickoffUtc: kickoffUtc,
         Status: status,
         HomeScore: homeScore,
         AwayScore: awayScore);
+
+    private static AggregatorMatch Fixture(string status, int? homeScore, int? awayScore) =>
+        Fixture(status, homeScore, awayScore, new DateTimeOffset(2026, 11, 10, 18, 0, 0, TimeSpan.Zero));
 
     private sealed class MutableAggregatorClient : IAggregatorClient
     {

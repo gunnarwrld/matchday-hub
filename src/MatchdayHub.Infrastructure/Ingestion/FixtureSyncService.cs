@@ -25,12 +25,36 @@ public sealed class FixtureSyncService(
             return 0;
         }
 
-        var competitions = await UpsertCompetitionsAsync(fixtures, cancellationToken);
-        var teams = await UpsertTeamsAsync(fixtures, cancellationToken);
-        var changed = await UpsertMatchesAsync(fixtures, competitions, teams, cancellationToken);
+        var existingMatchIds = (await db.Matches
+            .Where(m => m.ExternalId != null)
+            .Select(m => m.ExternalId!.Value)
+            .ToListAsync(cancellationToken)).ToHashSet();
+
+        var reconcilable = new List<AggregatorMatch>();
+        foreach (var fixture in fixtures)
+        {
+            if (fixture.KickoffUtc is null && !existingMatchIds.Contains(fixture.ExternalId))
+            {
+                logger.LogWarning(
+                    "Skipping aggregator fixture {ExternalId}: kickoff date is missing.",
+                    fixture.ExternalId);
+                continue;
+            }
+
+            reconcilable.Add(fixture);
+        }
+
+        if (reconcilable.Count == 0)
+        {
+            return 0;
+        }
+
+        var competitions = await UpsertCompetitionsAsync(reconcilable, cancellationToken);
+        var teams = await UpsertTeamsAsync(reconcilable, cancellationToken);
+        var changed = await UpsertMatchesAsync(reconcilable, competitions, teams, cancellationToken);
 
         await db.SaveChangesAsync(cancellationToken);
-        logger.LogInformation("Fixture sync complete: {Count} fixtures reconciled.", fixtures.Count);
+        logger.LogInformation("Fixture sync complete: {Count} fixtures reconciled.", reconcilable.Count);
         return changed;
     }
 
@@ -142,7 +166,10 @@ public sealed class FixtureSyncService(
             match.HomeTeamId = home.Id;
             match.AwayTeam = away;
             match.AwayTeamId = away.Id;
-            match.KickoffUtc = fixture.KickoffUtc;
+            if (fixture.KickoffUtc is { } kickoffUtc)
+            {
+                match.KickoffUtc = kickoffUtc;
+            }
         }
 
         return changed;
