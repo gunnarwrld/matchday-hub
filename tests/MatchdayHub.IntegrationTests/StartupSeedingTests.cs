@@ -43,7 +43,7 @@ public class StartupSeedingTests
     }
 
     private sealed class IsolatedApiFactory(bool useFake, bool stubOverlappingFixtures)
-        : WebApplicationFactory<Program>, IAsyncLifetime
+        : WebApplicationFactory<Program>
     {
         private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:16-alpine")
             .WithDatabase("matchday")
@@ -53,7 +53,7 @@ public class StartupSeedingTests
 
         public async Task InitializeAsync() => await _postgres.StartAsync();
 
-        public new async Task DisposeAsync()
+        public override async ValueTask DisposeAsync()
         {
             await base.DisposeAsync();
             await _postgres.DisposeAsync();
