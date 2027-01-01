@@ -26,15 +26,21 @@ public class IngestionProcessorTests
 
         public int ScoreBroadcasts { get; private set; }
 
+        public List<MatchEventBroadcast> EventPayloads { get; } = [];
+
+        public List<ScoreUpdateBroadcast> ScorePayloads { get; } = [];
+
         public Task MatchEventAsync(MatchEventBroadcast broadcast, CancellationToken cancellationToken = default)
         {
             EventBroadcasts++;
+            EventPayloads.Add(broadcast);
             return Task.CompletedTask;
         }
 
         public Task ScoreUpdateAsync(ScoreUpdateBroadcast broadcast, CancellationToken cancellationToken = default)
         {
             ScoreBroadcasts++;
+            ScorePayloads.Add(broadcast);
             return Task.CompletedTask;
         }
     }
@@ -68,6 +74,101 @@ public class IngestionProcessorTests
         HomeScore: home,
         AwayScore: away,
         MatchStatus: MatchStatus.Live);
+
+    [Theory]
+    [InlineData(MatchStatus.Scheduled, MatchStatus.Scheduled, false)]
+    [InlineData(MatchStatus.Scheduled, MatchStatus.Live, true)]
+    [InlineData(MatchStatus.Scheduled, MatchStatus.Finished, true)]
+    [InlineData(MatchStatus.Live, MatchStatus.Scheduled, false)]
+    [InlineData(MatchStatus.Live, MatchStatus.Live, false)]
+    [InlineData(MatchStatus.Live, MatchStatus.Finished, true)]
+    [InlineData(MatchStatus.Finished, MatchStatus.Scheduled, false)]
+    [InlineData(MatchStatus.Finished, MatchStatus.Live, false)]
+    [InlineData(MatchStatus.Finished, MatchStatus.Finished, false)]
+    public void Incoming_status_precedes_stored_status_only_when_it_is_earlier(
+        MatchStatus incoming, MatchStatus stored, bool expected)
+    {
+        Assert.Equal(expected, IngestionProcessor.IncomingStatusPrecedesStored(incoming, stored));
+    }
+
+    [Fact]
+    public async Task Delayed_live_event_does_not_reopen_a_finished_match()
+    {
+        using var harness = new SqliteHarness();
+        await SeedFixtureAsync(harness);
+        var notifier = new CountingNotifier();
+
+        await NewProcessor(harness, notifier)
+            .ProcessAsync(Goal("evt-ft", 2, 1) with { MatchStatus = MatchStatus.Finished, Minute = 90 });
+        await NewProcessor(harness, notifier)
+            .ProcessAsync(Goal("evt-late", 1, 0) with { MatchStatus = MatchStatus.Live, Minute = 70 });
+
+        await using var db = harness.NewContext();
+        var match = await db.Matches.SingleAsync();
+        Assert.Equal(MatchStatus.Finished, match.Status);
+        Assert.Equal(2, match.HomeScore);
+        Assert.Equal(1, match.AwayScore);
+        Assert.Equal(2, await db.MatchEvents.CountAsync());
+        Assert.Equal(2, await db.ProcessedMessages.CountAsync());
+
+        Assert.Equal(2, notifier.EventBroadcasts);
+        Assert.Equal(2, notifier.ScoreBroadcasts);
+        Assert.All(notifier.EventPayloads, payload =>
+        {
+            Assert.Equal(2, payload.HomeScore);
+            Assert.Equal(1, payload.AwayScore);
+        });
+        Assert.All(notifier.ScorePayloads, payload =>
+        {
+            Assert.Equal(2, payload.HomeScore);
+            Assert.Equal(1, payload.AwayScore);
+            Assert.Equal(nameof(MatchStatus.Finished), payload.Status);
+        });
+    }
+
+    [Fact]
+    public async Task Live_to_finished_transition_still_updates_the_result()
+    {
+        using var harness = new SqliteHarness();
+        await SeedFixtureAsync(harness);
+        var notifier = new CountingNotifier();
+
+        await NewProcessor(harness, notifier).ProcessAsync(Goal("evt-1", 1, 0));
+        await NewProcessor(harness, notifier)
+            .ProcessAsync(Goal("evt-ft", 2, 1) with { MatchStatus = MatchStatus.Finished, Minute = 90 });
+
+        await using var db = harness.NewContext();
+        var match = await db.Matches.SingleAsync();
+        Assert.Equal(MatchStatus.Finished, match.Status);
+        Assert.Equal(2, match.HomeScore);
+        Assert.Equal(1, match.AwayScore);
+        Assert.Equal(nameof(MatchStatus.Finished), notifier.ScorePayloads[^1].Status);
+        Assert.Equal(2, notifier.ScorePayloads[^1].HomeScore);
+        Assert.Equal(1, notifier.ScorePayloads[^1].AwayScore);
+    }
+
+    [Fact]
+    public async Task Event_without_status_does_not_change_the_score_of_a_finished_match()
+    {
+        using var harness = new SqliteHarness();
+        await SeedFixtureAsync(harness);
+        var notifier = new CountingNotifier();
+
+        await NewProcessor(harness, notifier)
+            .ProcessAsync(Goal("evt-ft", 2, 1) with { MatchStatus = MatchStatus.Finished, Minute = 90 });
+        await NewProcessor(harness, notifier)
+            .ProcessAsync(Goal("evt-note", 0, 0) with { MatchStatus = null, Minute = 91 });
+
+        await using var db = harness.NewContext();
+        var match = await db.Matches.SingleAsync();
+        Assert.Equal(MatchStatus.Finished, match.Status);
+        Assert.Equal(2, match.HomeScore);
+        Assert.Equal(1, match.AwayScore);
+        Assert.Equal(2, await db.MatchEvents.CountAsync());
+        Assert.Equal(2, notifier.ScorePayloads[^1].HomeScore);
+        Assert.Equal(1, notifier.ScorePayloads[^1].AwayScore);
+        Assert.Equal(nameof(MatchStatus.Finished), notifier.ScorePayloads[^1].Status);
+    }
 
     [Fact]
     public async Task Event_without_a_score_keeps_the_stored_score()
