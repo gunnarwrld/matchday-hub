@@ -12,11 +12,11 @@ The pipeline aims for exactly-once effects under at-least-once delivery.
 
 ## Steps
 
-1. `MatchPoller` reconciles the fixtures once on start. Then it polls the aggregator for live events, every 5 seconds by default, and puts each one in the queue. It does not write events to the database.
+1. `MatchPoller` reconciles the fixtures on start, then again every 5 minutes by default (`Ingestion:FixtureSyncIntervalSeconds`; zero or less turns the repeat off). It polls the aggregator for live events, every 5 seconds by default, and puts each one in the queue. It does not write events to the database. A failed fixture sync is logged and retried on the next interval; live-event polling keeps going.
 2. `IngestionConsumer` reads the queue and hands each message to a scoped `IngestionProcessor`.
 3. `IngestionProcessor` makes a repeated delivery a no-op with two independent guards, inside one transaction:
    - a check against the `ProcessedMessage` ledger;
-   - a unique index on `MatchEvent.UpstreamEventId`. If two deliveries race, the second insert fails and is treated as already done.
+   - a unique index on `MatchEvent.UpstreamEventId`. If two deliveries race, the second insert fails on that unique index (or on the ledger primary key) and is treated as already done. Any other database error is raised, not skipped.
 4. For a new event it updates the score and the status, then broadcasts `matchEvent` and `scoreUpdate` to the `match:{id}` SignalR group.
 
 In demo mode each poll sends again every event revealed so far, so the guards run all the time.

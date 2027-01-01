@@ -1,3 +1,4 @@
+using MatchdayHub.Domain.Enums;
 using MatchdayHub.Infrastructure.Aggregator;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -17,16 +18,22 @@ public sealed class MatchPoller(
     IServiceScopeFactory scopeFactory,
     IEventQueue queue,
     IOptions<IngestionOptions> options,
+    TimeProvider timeProvider,
     ILogger<MatchPoller> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var settings = options.Value;
         var interval = TimeSpan.FromSeconds(Math.Max(1, settings.PollIntervalSeconds));
+        TimeSpan? syncInterval = settings.FixtureSyncIntervalSeconds > 0
+            ? TimeSpan.FromSeconds(Math.Max(1, settings.FixtureSyncIntervalSeconds))
+            : null;
+        var lastSync = timeProvider.GetUtcNow();
 
         if (settings.SyncFixturesOnStart)
         {
             await RunFixtureSyncAsync(stoppingToken);
+            lastSync = timeProvider.GetUtcNow();
         }
 
         while (!stoppingToken.IsCancellationRequested)
@@ -34,7 +41,14 @@ public sealed class MatchPoller(
             try
             {
                 await PollOnceAsync(stoppingToken);
-                await Task.Delay(interval, stoppingToken);
+
+                if (syncInterval is { } due && timeProvider.GetUtcNow() - lastSync >= due)
+                {
+                    await RunFixtureSyncAsync(stoppingToken);
+                    lastSync = timeProvider.GetUtcNow();
+                }
+
+                await Task.Delay(interval, timeProvider, stoppingToken);
             }
             catch (OperationCanceledException)
             {
@@ -62,7 +76,7 @@ public sealed class MatchPoller(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Initial fixture sync failed.");
+            logger.LogError(ex, "Fixture sync failed.");
         }
     }
 
@@ -74,6 +88,16 @@ public sealed class MatchPoller(
         var events = await client.GetLiveEventsAsync(cancellationToken);
         foreach (var e in events)
         {
+            MatchStatus? matchStatus = null;
+            if (UpstreamMapping.TryToMatchStatus(e.MatchStatus, out var mappedStatus))
+            {
+                matchStatus = mappedStatus;
+            }
+            else
+            {
+                UnknownMatchStatusLog.Once(logger, e.MatchStatus);
+            }
+
             var message = new LiveEventMessage(
                 MessageId: e.UpstreamEventId,
                 MatchExternalId: e.MatchExternalId,
@@ -83,7 +107,7 @@ public sealed class MatchPoller(
                 Minute: e.Minute,
                 HomeScore: e.HomeScore,
                 AwayScore: e.AwayScore,
-                MatchStatus: UpstreamMapping.ToMatchStatus(e.MatchStatus));
+                MatchStatus: matchStatus);
 
             await queue.EnqueueAsync(message, cancellationToken);
         }

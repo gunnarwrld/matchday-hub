@@ -14,6 +14,6 @@ public sealed record LiveEventMessage(
     string? PlayerName,
     MatchEventType Type,
     int Minute,
-    int HomeScore,
-    int AwayScore,
-    MatchStatus MatchStatus);
+    int? HomeScore,
+    int? AwayScore,
+    MatchStatus? MatchStatus);

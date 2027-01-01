@@ -28,6 +28,8 @@ public sealed class SqliteHarness : IDisposable
         context.Database.EnsureCreated();
     }
 
+    public SqliteConnection Connection => _connection;
+
     public MatchdayDbContext NewContext() => new(_options);
 
     public void Dispose() => _connection.Dispose();

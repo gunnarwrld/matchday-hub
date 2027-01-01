@@ -42,6 +42,41 @@ public class HttpAggregatorClientTests
     }
 
     [Fact]
+    public async Task GetMatchesAsync_keeps_the_list_when_a_match_has_no_score_yet()
+    {
+        const string body = """
+            {"success":true,"data":[
+              {"externalId":1,"status":"TIMED","homeScore":null,"awayScore":null,"league":{"externalId":10},"homeTeam":{"externalId":20},"awayTeam":{"externalId":30}},
+              {"externalId":2,"status":"FINISHED","homeScore":2,"awayScore":1,"league":{"externalId":10},"homeTeam":{"externalId":21},"awayTeam":{"externalId":31}}
+            ],"meta":{"page":1,"limit":100,"total":2,"totalPages":1}}
+            """;
+        var client = NewClient(new StaticResponseHandler(body), maxFixturePages: 50);
+
+        var matches = await client.GetMatchesAsync();
+
+        Assert.Equal(2, matches.Count);
+        Assert.Null(matches[0].HomeScore);
+        Assert.Equal(2, matches[1].HomeScore);
+    }
+
+    [Fact]
+    public async Task GetLiveEventsAsync_keeps_the_events_of_a_match_without_a_score()
+    {
+        const string body = """
+            {"success":true,"data":[
+              {"externalId":1,"status":"IN_PLAY","homeScore":null,"awayScore":null,"homeTeamId":"h","awayTeamId":"a",
+               "homeTeam":{"externalId":20},"awayTeam":{"externalId":30},
+               "events":[{"id":"e1","teamId":"h","eventType":"YELLOW_CARD","minute":3}]}
+            ]}
+            """;
+        var client = NewClient(new StaticResponseHandler(body), maxFixturePages: 50);
+
+        var liveEvent = Assert.Single(await client.GetLiveEventsAsync());
+
+        Assert.Null(liveEvent.HomeScore);
+    }
+
+    [Fact]
     public async Task GetMatchesAsync_single_page_makes_one_request()
     {
         var handler = new PagingHandler(totalPages: 1, perPage: 3);

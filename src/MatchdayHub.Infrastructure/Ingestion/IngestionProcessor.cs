@@ -1,8 +1,10 @@
 using MatchdayHub.Domain.Entities;
 using MatchdayHub.Infrastructure.Persistence;
 using MatchdayHub.Infrastructure.Realtime;
+using MatchdayHub.Infrastructure.Telemetry;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace MatchdayHub.Infrastructure.Ingestion;
 
@@ -23,7 +25,8 @@ public enum IngestionResult
 /// The idempotent heart of ingestion. Two independent guards make re-delivery a no-op:
 /// a check against the <see cref="ProcessedMessage"/> ledger, and a unique index on
 /// <see cref="MatchEvent.UpstreamEventId"/> that turns a racing duplicate insert into a
-/// swallowed <see cref="DbUpdateException"/>. This is what the idempotency unit test
+/// skipped <see cref="DbUpdateException"/> when the failure is that unique conflict.
+/// Any other persistence error is rethrown. This is what the idempotency unit test
 /// drives directly.
 /// </summary>
 public sealed class IngestionProcessor(
@@ -33,6 +36,9 @@ public sealed class IngestionProcessor(
 {
     public async Task<IngestionResult> ProcessAsync(LiveEventMessage message, CancellationToken cancellationToken = default)
     {
+        using var activity = MatchdayTelemetry.ActivitySource.StartActivity("ingest");
+        activity?.SetTag("matchday.message_id", message.MessageId);
+
         // Guard 1 — the processed-message ledger (covers any message, not just events).
         if (await db.ProcessedMessages.AnyAsync(p => p.MessageId == message.MessageId, cancellationToken))
         {
@@ -68,9 +74,12 @@ public sealed class IngestionProcessor(
             });
         }
 
-        match.HomeScore = message.HomeScore;
-        match.AwayScore = message.AwayScore;
-        match.Status = message.MatchStatus;
+        match.HomeScore = message.HomeScore ?? match.HomeScore;
+        match.AwayScore = message.AwayScore ?? match.AwayScore;
+        if (message.MatchStatus is { } incomingStatus)
+        {
+            match.Status = incomingStatus;
+        }
 
         db.ProcessedMessages.Add(new ProcessedMessage
         {
@@ -82,9 +91,9 @@ public sealed class IngestionProcessor(
         {
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException ex)
+        catch (DbUpdateException ex) when (IsDuplicateDedupe(ex))
         {
-            // A concurrent delivery won the race on one of the unique indexes.
+            // A concurrent delivery won the race on one of the dedupe unique indexes.
             logger.LogDebug(ex, "Duplicate ingestion for {MessageId} resolved as skip.", message.MessageId);
             return IngestionResult.Skipped;
         }
@@ -101,4 +110,45 @@ public sealed class IngestionProcessor(
 
         return IngestionResult.Processed;
     }
+
+    internal static bool IsDuplicateDedupe(DbUpdateException exception)
+    {
+        for (var inner = exception.InnerException; inner is not null; inner = inner.InnerException)
+        {
+            if (inner is PostgresException postgres &&
+                postgres.SqlState == PostgresErrorCodes.UniqueViolation &&
+                IsDedupeConstraint(postgres.ConstraintName))
+            {
+                return true;
+            }
+
+            if (IsSqliteUniqueOnDedupeIndex(inner))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsSqliteUniqueOnDedupeIndex(Exception inner)
+    {
+        // The SQLite provider is used by the unit-test harness. Infrastructure itself
+        // talks to Postgres, so the SqliteException type is read without a package reference.
+        if (inner.GetType().Name != "SqliteException")
+        {
+            return false;
+        }
+
+        var errorCode = Convert.ToInt32(inner.GetType().GetProperty("SqliteErrorCode")?.GetValue(inner));
+        var extended = Convert.ToInt32(inner.GetType().GetProperty("SqliteExtendedErrorCode")?.GetValue(inner));
+        return errorCode == 19 && extended is 1555 or 2067 && IsDedupeConstraint(inner.Message);
+    }
+
+    private static bool IsDedupeConstraint(string? text) =>
+        text is not null &&
+        (text.Contains("IX_match_events_UpstreamEventId", StringComparison.OrdinalIgnoreCase) ||
+         text.Contains("PK_processed_messages", StringComparison.OrdinalIgnoreCase) ||
+         text.Contains("match_events.UpstreamEventId", StringComparison.OrdinalIgnoreCase) ||
+         text.Contains("processed_messages.MessageId", StringComparison.OrdinalIgnoreCase));
 }

@@ -1,5 +1,6 @@
 using MatchdayHub.Infrastructure;
 using MatchdayHub.Infrastructure.Persistence;
+using MatchdayHub.Infrastructure.Telemetry;
 using Microsoft.EntityFrameworkCore;
 
 var builder = Host.CreateApplicationBuilder(args);
@@ -10,6 +11,7 @@ var builder = Host.CreateApplicationBuilder(args);
 // API instead (Ingestion:RunInApi = true) and do not need this host.
 builder.Services.AddMatchdayInfrastructure(builder.Configuration);
 builder.Services.AddMatchdayRealtime(builder.Configuration);
+builder.Services.AddMatchdayOpenTelemetry(builder.Configuration, builder.Logging, "MatchdayHub.Worker", aspNetCoreInstrumentation: false);
 builder.Services.AddMatchdayIngestionWorkers();
 
 var host = builder.Build();

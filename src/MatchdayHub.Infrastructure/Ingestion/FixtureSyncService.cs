@@ -110,13 +110,20 @@ public sealed class FixtureSyncService(
 
             if (!existing.TryGetValue(fixture.ExternalId, out var match))
             {
+                if (!UpstreamMapping.TryToMatchStatus(fixture.Status, out var incomingStatus))
+                {
+                    // Unknown status: do not insert the row as Live or Scheduled.
+                    UnknownMatchStatusLog.Once(logger, fixture.Status);
+                    continue;
+                }
+
                 // First sight of this fixture: seed the live-owned fields too.
                 match = new Match
                 {
                     ExternalId = fixture.ExternalId,
-                    Status = UpstreamMapping.ToMatchStatus(fixture.Status),
-                    HomeScore = fixture.HomeScore,
-                    AwayScore = fixture.AwayScore,
+                    Status = incomingStatus,
+                    HomeScore = fixture.HomeScore ?? 0,
+                    AwayScore = fixture.AwayScore ?? 0,
                 };
                 db.Matches.Add(match);
                 existing[fixture.ExternalId] = match;
@@ -125,7 +132,7 @@ public sealed class FixtureSyncService(
 
             else
             {
-                ReconcileLiveFields(match, fixture);
+                ReconcileLiveFields(match, fixture, logger);
             }
 
             // Reference fields are always reconciled; live fields use a monotonic snapshot rule.
@@ -141,22 +148,30 @@ public sealed class FixtureSyncService(
         return changed;
     }
 
-    private static void ReconcileLiveFields(Match match, AggregatorMatch fixture)
+    private static void ReconcileLiveFields(Match match, AggregatorMatch fixture, ILogger logger)
     {
-        var incomingStatus = UpstreamMapping.ToMatchStatus(fixture.Status);
+        if (!UpstreamMapping.TryToMatchStatus(fixture.Status, out var incomingStatus))
+        {
+            // Keep the stored status and scores until a known value arrives.
+            UnknownMatchStatusLog.Once(logger, fixture.Status);
+            return;
+        }
+
         if ((int)incomingStatus > (int)match.Status)
         {
+            // A missing score keeps the stored one instead of resetting it to 0.
             match.Status = incomingStatus;
-            match.HomeScore = fixture.HomeScore;
-            match.AwayScore = fixture.AwayScore;
+            match.HomeScore = fixture.HomeScore ?? match.HomeScore;
+            match.AwayScore = fixture.AwayScore ?? match.AwayScore;
             return;
         }
 
         if (incomingStatus == match.Status &&
-            fixture.HomeScore >= match.HomeScore && fixture.AwayScore >= match.AwayScore)
+            fixture.HomeScore is { } homeScore && homeScore >= match.HomeScore &&
+            fixture.AwayScore is { } awayScore && awayScore >= match.AwayScore)
         {
-            match.HomeScore = fixture.HomeScore;
-            match.AwayScore = fixture.AwayScore;
+            match.HomeScore = homeScore;
+            match.AwayScore = awayScore;
         }
     }
 }

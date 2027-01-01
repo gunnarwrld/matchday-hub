@@ -6,6 +6,7 @@ using MatchdayHub.Infrastructure.Demo;
 using MatchdayHub.Infrastructure.Ingestion;
 using MatchdayHub.Infrastructure.Persistence;
 using MatchdayHub.Infrastructure.Realtime;
+using MatchdayHub.Infrastructure.Telemetry;
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 
@@ -19,6 +20,7 @@ var postgresConnection = builder.Configuration.GetConnectionString(DependencyInj
 // ── Infrastructure: persistence, aggregator client, queue, notifier ──────────────
 builder.Services.AddMatchdayInfrastructure(builder.Configuration);
 builder.Services.AddMatchdayRealtime(builder.Configuration);
+builder.Services.AddMatchdayOpenTelemetry(builder.Configuration, builder.Logging, "MatchdayHub.Api", aspNetCoreInstrumentation: true);
 
 // For the single-process local demo the API also hosts the ingestion pipeline so
 // `dotnet run` streams live events with no separate worker. Disable to run the Worker.

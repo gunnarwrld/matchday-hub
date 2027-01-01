@@ -8,12 +8,26 @@ namespace MatchdayHub.Infrastructure.Ingestion;
 /// </summary>
 public static class UpstreamMapping
 {
-    public static MatchStatus ToMatchStatus(string? value) => value?.Trim().ToUpperInvariant() switch
+    public static bool TryToMatchStatus(string? value, out MatchStatus status)
     {
-        "SCHEDULED" or "NS" or "TBD" or "POSTPONED" => MatchStatus.Scheduled,
-        "FINISHED" or "FT" or "AET" or "PEN" or "MATCH FINISHED" => MatchStatus.Finished,
-        _ => MatchStatus.Live,
-    };
+        switch (value?.Trim().ToUpperInvariant())
+        {
+            case "SCHEDULED" or "NS" or "TBD" or "POSTPONED" or "TIMED" or "NOT_STARTED"
+                or "CANCELLED" or "CANCELED" or "SUSPENDED":
+                status = MatchStatus.Scheduled;
+                return true;
+            case "LIVE" or "IN_PLAY" or "PAUSED" or "HT" or "1H" or "2H" or "ET" or "BT" or "P"
+                or "EXTRA_TIME" or "PENALTY_SHOOTOUT":
+                status = MatchStatus.Live;
+                return true;
+            case "FINISHED" or "FT" or "AET" or "PEN" or "MATCH FINISHED" or "AWARDED":
+                status = MatchStatus.Finished;
+                return true;
+            default:
+                status = default;
+                return false;
+        }
+    }
 
     public static MatchEventType ToEventType(string? value) => value?.Trim().ToUpperInvariant() switch
     {

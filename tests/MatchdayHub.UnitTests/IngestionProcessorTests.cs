@@ -1,10 +1,16 @@
+using System.Diagnostics;
 using MatchdayHub.Domain.Entities;
 using MatchdayHub.Domain.Enums;
 using MatchdayHub.Infrastructure.Ingestion;
+using MatchdayHub.Infrastructure.Persistence;
 using MatchdayHub.Infrastructure.Realtime;
 using MatchdayHub.UnitTests.Support;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
+using OpenTelemetry;
+using OpenTelemetry.Trace;
 
 namespace MatchdayHub.UnitTests;
 
@@ -62,6 +68,23 @@ public class IngestionProcessorTests
         HomeScore: home,
         AwayScore: away,
         MatchStatus: MatchStatus.Live);
+
+    [Fact]
+    public async Task Event_without_a_score_keeps_the_stored_score()
+    {
+        using var harness = new SqliteHarness();
+        await SeedFixtureAsync(harness);
+        var notifier = new CountingNotifier();
+        await NewProcessor(harness, notifier).ProcessAsync(Goal("evt-1", 2, 1));
+
+        await NewProcessor(harness, notifier)
+            .ProcessAsync(Goal("evt-2", 0, 0) with { HomeScore = null, AwayScore = null });
+
+        await using var db = harness.NewContext();
+        var match = await db.Matches.SingleAsync();
+        Assert.Equal(2, match.HomeScore);
+        Assert.Equal(1, match.AwayScore);
+    }
 
     private static IngestionProcessor NewProcessor(SqliteHarness harness, IMatchNotifier notifier) =>
         new(harness.NewContext(), notifier, NullLogger<IngestionProcessor>.Instance);
@@ -138,5 +161,125 @@ public class IngestionProcessorTests
         Assert.Equal(0, await db.MatchEvents.CountAsync());
         Assert.Equal(0, await db.ProcessedMessages.CountAsync());
         Assert.Equal(0, notifier.EventBroadcasts);
+    }
+
+    [Fact]
+    public async Task Unknown_match_status_on_an_event_does_not_change_the_stored_status()
+    {
+        using var harness = new SqliteHarness();
+        await SeedFixtureAsync(harness);
+        var notifier = new CountingNotifier();
+
+        var message = Goal("evt-1", 1, 0) with { MatchStatus = null };
+        var result = await NewProcessor(harness, notifier).ProcessAsync(message);
+
+        Assert.Equal(IngestionResult.Processed, result);
+
+        await using var db = harness.NewContext();
+        var match = await db.Matches.SingleAsync();
+        Assert.Equal(MatchStatus.Live, match.Status);
+        Assert.Equal(1, match.HomeScore);
+    }
+
+    [Fact]
+    public async Task Unique_dedupe_conflict_on_save_is_skipped_without_a_second_broadcast()
+    {
+        using var harness = new SqliteHarness();
+        await SeedFixtureAsync(harness);
+        var notifier = new CountingNotifier();
+        var interceptor = new InsertDuplicateLedgerInterceptor(harness, "evt-dup");
+        await using var db = ContextWith(harness, interceptor);
+        var processor = new IngestionProcessor(db, notifier, NullLogger<IngestionProcessor>.Instance);
+
+        var result = await processor.ProcessAsync(Goal("evt-dup", 1, 0));
+
+        Assert.Equal(IngestionResult.Skipped, result);
+        Assert.Equal(0, notifier.EventBroadcasts);
+        Assert.Equal(0, notifier.ScoreBroadcasts);
+    }
+
+    [Fact]
+    public async Task Non_unique_DbUpdateException_is_rethrown()
+    {
+        using var harness = new SqliteHarness();
+        await SeedFixtureAsync(harness);
+        var notifier = new CountingNotifier();
+        await using var db = ContextWith(harness, new ThrowNonUniqueSaveInterceptor());
+        var processor = new IngestionProcessor(db, notifier, NullLogger<IngestionProcessor>.Instance);
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => processor.ProcessAsync(Goal("evt-fail", 1, 0)));
+        Assert.Equal(0, notifier.EventBroadcasts);
+    }
+
+    [Fact]
+    public async Task Processing_a_message_emits_an_ingest_trace()
+    {
+        using var harness = new SqliteHarness();
+        await SeedFixtureAsync(harness);
+        var exported = new List<Activity>();
+        using var tracerProvider = Sdk.CreateTracerProviderBuilder()
+            .AddSource("MatchdayHub")
+            .AddInMemoryExporter(exported)
+            .Build();
+
+        var result = await NewProcessor(harness, new CountingNotifier()).ProcessAsync(Goal("evt-trace", 1, 0));
+        tracerProvider.ForceFlush();
+
+        Assert.Equal(IngestionResult.Processed, result);
+        Assert.Contains(exported, activity => activity.OperationName == "ingest");
+    }
+
+    private static MatchdayDbContext ContextWith(SqliteHarness harness, IInterceptor interceptor)
+    {
+        var connection = harness.Connection;
+        var options = new DbContextOptionsBuilder<MatchdayDbContext>()
+            .UseSqlite(connection)
+            .AddInterceptors(interceptor)
+            .Options;
+        return new MatchdayDbContext(options);
+    }
+
+    private sealed class InsertDuplicateLedgerInterceptor(SqliteHarness harness, string messageId) : SaveChangesInterceptor
+    {
+        public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
+        {
+            InsertDuplicate();
+            return result;
+        }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            InsertDuplicate();
+            return ValueTask.FromResult(result);
+        }
+
+        private void InsertDuplicate()
+        {
+            using var command = harness.Connection.CreateCommand();
+            command.CommandText =
+                "INSERT INTO processed_messages (MessageId, MessageType, ProcessedAt) VALUES ($id, $type, $at);";
+            command.Parameters.AddWithValue("$id", messageId);
+            command.Parameters.AddWithValue("$type", nameof(LiveEventMessage));
+            command.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("O"));
+            command.ExecuteNonQuery();
+        }
+    }
+
+    private sealed class ThrowNonUniqueSaveInterceptor : SaveChangesInterceptor
+    {
+        public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result) =>
+            throw NonUnique();
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default) =>
+            throw NonUnique();
+
+        private static DbUpdateException NonUnique() =>
+            new("not a duplicate", new SqliteException("NOT NULL constraint failed: matches.HomeScore", 19, 1299));
     }
 }
