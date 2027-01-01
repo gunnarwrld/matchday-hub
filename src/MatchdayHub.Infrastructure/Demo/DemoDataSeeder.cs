@@ -17,6 +17,12 @@ public sealed class DemoDataSeeder(MatchdayDbContext db, ILogger<DemoDataSeeder>
 {
     private const int PlayersPerTeam = 11;
 
+    /// <summary>
+    /// Demo events and player loads may be attached only in fake-aggregator mode.
+    /// Real aggregator fixtures can share the demo catalog external ids.
+    /// </summary>
+    public static bool ShouldSeed(bool seedOnStartup, bool useFake) => seedOnStartup && useFake;
+
     public async Task SeedAsync(CancellationToken cancellationToken = default)
     {
         var matchesByExt = await db.Matches
